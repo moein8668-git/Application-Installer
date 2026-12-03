@@ -1,0 +1,22 @@
+# Whitelist: ignore everything, then allow only the files the project needs.
+*
+
+!.gitignore
+!LICENSE
+!README.md
+!README.fa.md
+!0.Application Installer.cmd
+!0.Config Editor.cmd
+!ApplicationLauncher.ps1
+!ConfigEditor.ps1
+!config.example.json
+!Background.png
+
+# Screenshots used by the READMEs
+!images/
+!images/*.png
+
+# Local files stay out even if a rule above would match them
+/config.json
+/config.json.bak
+/Installers/

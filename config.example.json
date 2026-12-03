@@ -1,0 +1,46 @@
+{
+  "settings": {
+    "autoStartSeconds": 0,
+    "defaultPreset": "Standard",
+    "hideConsole": false,
+    "backgroundColor": "",
+    "backgroundImage": "Background.png"
+  },
+  "presets": [
+    {
+      "name": "Utilities",
+      "tasks": [
+        "7zip",
+        "notepad-plus-plus"
+      ]
+    }
+  ],
+  "sequential": [
+    {
+      "id": "7zip",
+      "name": "7-Zip",
+      "file": "Installers\\7zip-x64.exe",
+      "type": "exe",
+      "args": "/S",
+      "selected": true
+    }
+  ],
+  "parallel": [
+    {
+      "id": "notepad-plus-plus",
+      "name": "Notepad++",
+      "file": "Installers\\notepad-plus-plus-x64.exe",
+      "type": "exe",
+      "args": "/S",
+      "selected": true
+    },
+    {
+      "id": "vlc",
+      "name": "VLC media player",
+      "file": "Installers\\vlc-x64.exe",
+      "type": "exe",
+      "args": "/S",
+      "selected": true
+    }
+  ]
+}
