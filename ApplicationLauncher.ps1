@@ -230,7 +230,7 @@ function Get-TaskKey($t) {
     if ($t.PSObject.Properties['id'] -and $t.id) { return [string]$t.id }
     return (Get-TaskSlug $t.name)
 }
-$script:Settings = @{ autoStartSeconds = 30; defaultPreset = 'Standard' }
+$script:Settings = @{ autoStartSeconds = 30; defaultPreset = 'Standard'; sequentialDelayMs = 0 }
 $script:UserPresets = @()
 if ($configJson.PSObject.Properties['settings'] -and $configJson.settings) {
     $st = $configJson.settings
@@ -241,6 +241,11 @@ if ($configJson.PSObject.Properties['settings'] -and $configJson.settings) {
         if ([int]::TryParse([string]$st.autoStartSeconds, [ref]$n) -and $n -ge 0) { $script:Settings.autoStartSeconds = [Math]::Min($n, 600) }
     }
     if ($st.PSObject.Properties['defaultPreset'] -and $st.defaultPreset) { $script:Settings.defaultPreset = [string]$st.defaultPreset }
+    # Pause (milliseconds) after each Sequential task, before the next task starts. 0 = no pause.
+    if ($st.PSObject.Properties['sequentialDelayMs'] -and $null -ne $st.sequentialDelayMs) {
+        $d = 0L
+        if ([long]::TryParse([string]$st.sequentialDelayMs, [ref]$d) -and $d -ge 0) { $script:Settings.sequentialDelayMs = [int][Math]::Min($d, 600000) }
+    }
 }
 if ($configJson.PSObject.Properties['presets'] -and $configJson.presets) {
     $script:UserPresets = @($configJson.presets | Where-Object { $_ -and $_.name })
@@ -986,7 +991,7 @@ $xaml = @'
       <StackPanel x:Name="PageAbout" Visibility="Collapsed">
         <TextBlock Text="About" FontSize="26" FontWeight="SemiBold"/>
         <TextBlock Text="Application Installer" FontSize="20" FontWeight="SemiBold" Margin="0,22,0,8"/>
-        <TextBlock Text="Version 2.3.4g" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+        <TextBlock Text="Version 2.3.5g" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
         <TextBlock Text="Created by moein" Foreground="{DynamicResource TextMuted}"/>
         <TextBlock TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Left" Margin="0,18,0,12"
                    Text="Prepare a list of local Windows installers once and reuse it on multiple PCs. The editor manages packages and presets. The launcher runs the selected tasks in order or in parallel and records their results."/>
@@ -1865,6 +1870,15 @@ $script:InstallTimerTick = {
             $state.CurrentProcess = $null
             $state.CurrentItem = $null
             Set-StatusLine "Completed $($state.Completed) of $($state.Total) tasks..."
+
+            # Optional pause between Sequential tasks (settings.sequentialDelayMs), so a slow installer can finish its own cleanup
+            $gap = [int]$script:Settings.sequentialDelayMs
+            if ($state.Phase -eq 'sequential' -and $gap -gt 0 -and ($state.Queue.Count -gt 0 -or $state.Retry.Count -gt 0 -or ($state.Parallel.Count -gt 0 -and -not $state.ParallelStarted))) {
+                $until = (Get-Date).AddMilliseconds($gap)
+                if ($until -gt $state.NotBefore) { $state.NotBefore = $until }
+                Write-AppLog "Waiting $gap ms before the next task..." -Level 'INFO'
+                Set-StatusLine "Waiting $gap ms before the next task"
+            }
         }
 
         if ($state.Phase -eq 'sequential') {

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Config Editor (WPF) for the Application Launcher's config.json.
 .DESCRIPTION
@@ -771,6 +771,9 @@ $xaml = @'
         <Border HorizontalAlignment="Left" CornerRadius="8" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" Padding="3">
           <StackPanel x:Name="DefPresetBar" Orientation="Horizontal"/>
         </Border>
+        <TextBlock Text="Pause after each Sequential task (milliseconds, 0 = no pause)" Style="{StaticResource Label}" Margin="2,26,0,5"/>
+        <TextBox x:Name="SetDelay" Width="120" HorizontalAlignment="Left"/>
+        <TextBlock Text="Gives a slow installer time to finish before the next one starts. Does not affect Parallel tasks." Foreground="{DynamicResource TextMuted}" Margin="2,6,0,0" FontSize="12" TextWrapping="Wrap"/>
         <CheckBox x:Name="HideConsole" Foreground="{DynamicResource Text}" Content="Hide the background console on next launch" Margin="2,18,0,0"/>
         <TextBlock Text="Window background" Style="{StaticResource Label}" Margin="2,18,0,5"/>
         <WrapPanel>
@@ -805,7 +808,7 @@ $xaml = @'
       <StackPanel x:Name="PageAbout" Visibility="Collapsed">
         <TextBlock Text="About" FontSize="26" FontWeight="SemiBold"/>
         <TextBlock Text="Application Installer" FontSize="20" FontWeight="SemiBold" Margin="0,22,0,8"/>
-        <TextBlock Text="Version 2.3.4g" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+        <TextBlock Text="Version 2.3.5g" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
         <TextBlock Text="Created by moein" Foreground="{DynamicResource TextMuted}"/>
         <TextBlock TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Left" Margin="0,18,0,12"
                    Text="Prepare a list of local Windows installers once and reuse it on multiple PCs. The editor manages packages and presets. The launcher runs the selected tasks in order or in parallel and records their results."/>
@@ -1305,7 +1308,7 @@ $par     = New-Object 'System.Collections.ObjectModel.ObservableCollection[objec
 $presets = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
 $rows    = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
 $issues  = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
-$script:Settings = @{ autoStartSeconds = '30'; defaultPreset = 'Standard'; hideConsole = $false; backgroundColor = ''; backgroundImage = '' }
+$script:Settings = @{ autoStartSeconds = '30'; sequentialDelayMs = '0'; defaultPreset = 'Standard'; hideConsole = $false; backgroundColor = ''; backgroundImage = '' }
 $script:RawExtras = [ordered]@{}      # unknown top-level keys, written back untouched
 $script:CurPreset = $null
 $script:Orphans = New-Object System.Collections.Generic.List[string]
@@ -1367,7 +1370,7 @@ function Convert-ToEdTask($j) {
 function Load-Config {
     $script:Loading = $true
     $seq.Clear(); $par.Clear(); $presets.Clear(); $script:Orphans.Clear(); $script:RawExtras = [ordered]@{}
-    $script:Settings = @{ autoStartSeconds = '30'; defaultPreset = 'Standard'; hideConsole = $false; backgroundColor = ''; backgroundImage = '' }
+    $script:Settings = @{ autoStartSeconds = '30'; sequentialDelayMs = '0'; defaultPreset = 'Standard'; hideConsole = $false; backgroundColor = ''; backgroundImage = '' }
     $sourcePath = $script:ConfigPath
     if ($script:UseExampleFallback -and -not (Test-Path -LiteralPath $sourcePath)) {
         $sourcePath = Join-Path $PSScriptRoot 'config.example.json'
@@ -1394,6 +1397,7 @@ function Load-Config {
                 $script:Settings.backgroundColor = [string]$raw.settings.backgroundColor
                 if ($raw.settings.PSObject.Properties['autoStartSeconds'] -and $null -ne $raw.settings.autoStartSeconds) { $script:Settings.autoStartSeconds = [string]$raw.settings.autoStartSeconds }
                 if ($raw.settings.PSObject.Properties['defaultPreset'] -and $raw.settings.defaultPreset) { $script:Settings.defaultPreset = [string]$raw.settings.defaultPreset }
+                if ($raw.settings.PSObject.Properties['sequentialDelayMs'] -and $null -ne $raw.settings.sequentialDelayMs) { $script:Settings.sequentialDelayMs = [string]$raw.settings.sequentialDelayMs }
             }
             if ($raw.PSObject.Properties['presets'] -and $raw.presets) {
                 $allIds = @(Get-AllTasks | ForEach-Object { $_.Id })
@@ -1447,11 +1451,13 @@ function ConvertTo-TaskObject($t) {
 function Get-ConfigJson {
     $auto = 30; $n = 0
     if ([int]::TryParse([string]$script:Settings.autoStartSeconds, [ref]$n) -and $n -ge 0) { $auto = [Math]::Min($n, 600) }
+    $gap = 0L
+    if ([long]::TryParse([string]$script:Settings.sequentialDelayMs, [ref]$gap) -and $gap -ge 0) { $gap = [Math]::Min($gap, 600000) } else { $gap = 0 }
     $names = @('Standard', 'Everything') + @($presets | ForEach-Object { $_.Name })
     $def = if ($names -contains $script:Settings.defaultPreset) { $script:Settings.defaultPreset } else { 'Standard' }
 
     $out = [ordered]@{}
-    $out.settings = [ordered]@{ autoStartSeconds = $auto; defaultPreset = $def; hideConsole = $script:Settings.hideConsole; backgroundColor = $script:Settings.backgroundColor; backgroundImage = $script:Settings.backgroundImage }
+    $out.settings = [ordered]@{ autoStartSeconds = $auto; sequentialDelayMs = [int]$gap; defaultPreset = $def; hideConsole = $script:Settings.hideConsole; backgroundColor = $script:Settings.backgroundColor; backgroundImage = $script:Settings.backgroundImage }
     $out.presets  = [object[]]@($presets | ForEach-Object {
         $p = [ordered]@{ name = $_.Name }
         if (-not [string]::IsNullOrWhiteSpace($_.Description)) { $p.description = $_.Description }
@@ -1524,6 +1530,10 @@ function Get-Issues {
     if (-not [int]::TryParse([string]$script:Settings.autoStartSeconds, [ref]$auto) -or $auto -lt 0) {
         Add-Issue 'ERROR' "Settings: auto-start seconds must be a whole number, 0 or more."
     } elseif ($auto -gt 600) { Add-Issue 'WARN' 'Settings: auto-start is capped at 600 seconds.' }
+    $gapCheck = 0L
+    if (-not [long]::TryParse([string]$script:Settings.sequentialDelayMs, [ref]$gapCheck) -or $gapCheck -lt 0) {
+        Add-Issue 'ERROR' 'Settings: delay between sequential tasks must be a whole number of milliseconds, 0 or more.'
+    } elseif ($gapCheck -gt 600000) { Add-Issue 'WARN' 'Settings: delay between sequential tasks is capped at 600000 ms (10 minutes).' }
     $names = @('Standard', 'Everything') + @($presets | ForEach-Object { $_.Name })
     if ($names -notcontains $script:Settings.defaultPreset) { Add-Issue 'WARN' "Settings: default preset '$($script:Settings.defaultPreset)' does not exist - Standard will be used." }
     $nErr = @($r | Where-Object { $_.Level -eq 'ERROR' }).Count
@@ -2340,6 +2350,17 @@ $autoBox.add_TextChanged({
     else { $hint.Text = '' }
     Set-Dirty
 })
+$delayBox = Get-El 'SetDelay'
+$delayBox.add_TextChanged({
+    if ($script:Loading) { return }
+    $script:Settings.sequentialDelayMs = $delayBox.Text.Trim()
+    $n = 0L
+    $hint = Get-El 'SettingsHint'
+    if (-not [long]::TryParse($delayBox.Text.Trim(), [ref]$n) -or $n -lt 0) { $hint.Text = 'Enter a whole number of milliseconds, 0 or more.' }
+    elseif ($n -gt 600000) { $hint.Text = 'Values above 600000 ms are capped to 600000.' }
+    else { $hint.Text = '' }
+    Set-Dirty
+})
 function Update-BackdropInfo {
     $value = @($script:Settings.backgroundColor, $script:Settings.backgroundImage) -ne ''
     (Get-El 'BackdropInfo').Text = if ($value) { $value -join '   ' } else { 'Theme default' }
@@ -2390,6 +2411,7 @@ function Show-Settings {
     (Get-El 'HideConsole').IsChecked = $script:Settings.hideConsole
     $script:Loading = $true
     $autoBox.Text = [string]$script:Settings.autoStartSeconds
+    $delayBox.Text = [string]$script:Settings.sequentialDelayMs
     (Get-El 'SettingsHint').Text = ''
     $bar = Get-El 'DefPresetBar'
     $bar.Children.Clear()

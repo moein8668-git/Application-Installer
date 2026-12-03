@@ -1,7 +1,7 @@
 # Application Installer
 
 ![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)
-![Version](https://img.shields.io/badge/Version-2.3.4g-2DD4BF.svg)
+![Version](https://img.shields.io/badge/Version-2.3.5g-2DD4BF.svg)
 ![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white)
 ![PowerShell 5.1](https://img.shields.io/badge/PowerShell-5.1-5391FE?logo=powershell&logoColor=white)
 ![Open Source](https://img.shields.io/badge/Open%20Source-brightgreen.svg)
@@ -11,6 +11,10 @@ A portable Windows software launcher for PC repair shops and anyone who sets up 
 It is two PowerShell scripts and two CMD files. There is nothing to install and nothing to build. The launcher works from the drive it starts from, so the kit keeps working when Windows gives the mounted disc a different drive letter.
 
 [فارسی](README.fa.md) · [Releases](https://github.com/moein8668-git/Application-Installer/releases) · [Report an issue](https://github.com/moein8668-git/Application-Installer/issues)
+
+![Application Installer in use](images/demo.gif)
+
+[Watch the full walkthrough with narration (1:40)](images/intro.mp4)
 
 ![Application Installer with the sample package list](images/launcher-preview.png)
 
@@ -66,7 +70,7 @@ Here the installers stay separate files. If VLC needs an update, you drop the ne
 - **Task management.** Add, copy, delete and reorder tasks, and move them between the Sequential and Parallel lists.
 - **Silent-switch detection.** One click reads an installer and suggests the right switches. See [Silent switches and detection](#silent-switches-and-detection).
 - **Preset builder.** Create presets with toggles, start from the Standard selection, or select all or none.
-- **Settings page.** Default preset, auto-start countdown, wallpaper and console visibility.
+- **Settings page.** Default preset, auto-start countdown, pause between Sequential tasks, wallpaper and console visibility.
 - **Check page.** Validates the whole kit before you build the ISO: missing files, invalid task definitions, duplicate task ids and duplicate preset names.
 - **Safe saving.** The editor warns about unsaved changes, keeps a `config.json.bak` backup before every save and preserves unknown keys in your file.
 - **Run launcher.** Opens the launcher right from the editor so you can test straight away.
@@ -140,7 +144,7 @@ Set the task type in the editor to match the file you select.
 | `.exe` | Runs the executable from its own folder. The Arguments field is passed to the installer as entered. Silent switches depend on the installer. |
 | `.msi` | Installs through `msiexec /i` with your arguments. The launcher adds `/norestart` unless a restart switch is present, and requests a verbose package log unless you supplied a logging switch. |
 | `.bat` | Runs via `cmd.exe /c` from the script's folder. Configured arguments follow the filename and are available to the batch file as `%1`, `%2` and so on. |
-| `.cmd` | Starts the command script directly from its folder. In version 2.3.4g this task type does not forward the Arguments field. |
+| `.cmd` | Starts the command script directly from its folder. In version 2.3.5g this task type does not forward the Arguments field. |
 | `.reg` | Imports the registry file silently using `regedit.exe /s`. The window is hidden and custom task arguments are ignored. |
 
 ## Silent switches and detection
@@ -203,7 +207,26 @@ The rules live as plain JSON text inside `ConfigEditor.ps1` (`$script:InstallerD
 
 - **Order.** In the sample, 7-Zip is in the Sequential queue, and Notepad++ and VLC are in Parallel. If you tick all three, 7-Zip finishes first, then the other two start together.
 - **Presets.** `Standard` uses each task's "Selected by default" setting and `Everything` ticks all tasks. Create named presets in the editor for combinations you use often, then pick the whole list in one click.
+- **Pause between Sequential tasks.** An optional delay, described [below](#pause-between-sequential-tasks).
 - **Auto-start.** The sample uses `0` seconds, so the technician starts the run manually. Set a countdown in Settings to start the default selection automatically. Any click or key cancels the countdown.
+
+### Pause between Sequential tasks
+
+Some installers hand control back before they have finished. A setup can exit while a background service, a driver or a cleanup step is still running, and the next installer then fails or reports that Windows Installer is busy. The pause gives the previous installer time to settle.
+
+Set it under **Settings → Pause after each Sequential task**, or in `config.json`:
+
+```json
+"settings": { "sequentialDelayMs": 3000 }
+```
+
+- The value is in **milliseconds**. `3000` is three seconds and `0` turns the pause off, which is the default.
+- The pause starts when a Sequential task has finished and runs before the next task starts. It also runs after the last Sequential task when Parallel tasks follow, so they do not start on top of a half-finished installer. It never runs after the final task of the whole run.
+- **Parallel** tasks start together as before and are not delayed against each other.
+- The launcher checks its queue about every 0.4 seconds, so the real pause can be up to 0.4 seconds longer than the value you set.
+- The Log shows `Waiting 3000 ms before the next task...` and the status bar shows the same message while it waits.
+- A value that is not a whole number, or is negative, is ignored by the launcher and treated as `0`. Values above 600000 are capped to 600000. The editor shows a hint as you type and the **Check** page reports the same problems.
+- A task that reports Windows Installer as busy is still retried later, after its own separate wait. The pause does not replace that wait.
 
 ## Config Editor
 
@@ -215,7 +238,7 @@ Open it with `0.Config Editor.cmd`. It is a separate window for everything you w
 | --- | --- |
 | **Tasks** | Add, copy, delete and reorder tasks, and move them between the Sequential and Parallel lists. Edit the name, file, type, arguments and options. Detect silent switches. |
 | **Presets** | Create, duplicate and edit named presets from your task list. |
-| **Settings** | Auto-start countdown, the preset selected on startup, wallpaper or solid color, and hiding the background console. |
+| **Settings** | Auto-start countdown, the preset selected on startup, the pause between Sequential tasks, wallpaper or solid color, and hiding the background console. |
 | **Check** | Validates the whole kit before you build the ISO. |
 | **About** | Version, author, license and project link. |
 
@@ -263,6 +286,7 @@ Both apps read `config.json` from the script folder. If it does not exist, they 
 {
   "settings": {
     "autoStartSeconds": 0,
+    "sequentialDelayMs": 0,
     "defaultPreset": "Standard",
     "hideConsole": false,
     "backgroundColor": "",
@@ -286,6 +310,7 @@ Both apps read `config.json` from the script folder. If it does not exist, they 
 | Field | Type | Description |
 | --- | --- | --- |
 | `autoStartSeconds` | number | Seconds before the default selection starts on its own. `0` disables auto-start. The maximum is 600. |
+| `sequentialDelayMs` | number | Pause in milliseconds after each Sequential task, before the next task starts. `0` means no pause. The maximum is 600000 (10 minutes). Parallel tasks are not affected. See [Pause between Sequential tasks](#pause-between-sequential-tasks). |
 | `defaultPreset` | string | Preset selected when the launcher opens, such as `Standard`, `Everything` or one of your presets. |
 | `hideConsole` | boolean | Hides the background command window on the next launch through either CMD file. |
 | `backgroundColor` | string | Optional solid color in `#RRGGBB` form. Leave empty to use the image or default theme. |
@@ -339,7 +364,7 @@ Paste that path into the Explorer address bar to open it, even after you close t
 | "file missing" next to a task | Check the path in the editor and use the **Check** page. Rebuild the ISO if the file is absent from the disc. |
 | An installer shows its wizard | The arguments are missing or wrong for that installer. Use **Detect silent switch** and test on a spare PC. |
 | An `.msi` fails | Open the MSI log in `%TEMP%\AppInstaller_Logs` and look for the first `Return value 3` entry. |
-| A `.cmd` task ignores arguments | This is expected in 2.3.4g. Use a `.bat` task instead. |
+| A `.cmd` task ignores arguments | This is expected in 2.3.5g. Use a `.bat` task instead. |
 | Nothing happens after the CMD opens | Approve the UAC prompt. Without administrator rights, some installers fail. |
 | The wallpaper does not show | The image must be a PNG, JPG, JPEG or BMP placed directly beside the scripts. |
 

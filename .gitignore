@@ -15,8 +15,11 @@
 # Screenshots used by the READMEs
 !images/
 !images/*.png
+!images/*.gif
+!images/*.mp4
 
 # Local files stay out even if a rule above would match them
 /config.json
 /config.json.bak
 /Installers/
+

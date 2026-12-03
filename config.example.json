@@ -1,6 +1,7 @@
 {
   "settings": {
     "autoStartSeconds": 0,
+    "sequentialDelayMs": 0,
     "defaultPreset": "Standard",
     "hideConsole": false,
     "backgroundColor": "",
